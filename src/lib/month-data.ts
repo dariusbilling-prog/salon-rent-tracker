@@ -116,6 +116,15 @@ function snapToFriday(dateStr: string, fridays: string[]): string | null {
 
 // Smart merge: update ACH/Card (csv-sourced) entries from new CSV,
 // but preserve anything entered manually (Zelle/Check/Cash/Notes)
+// A payment someone entered by hand (check, Zelle, cash, a scanned check, a
+// Gmail Zelle match...) must survive a TenantCloud re-import. Older entries carry
+// sources like 'check' or 'zelle' that aren't in PaymentSource, so protect
+// everything that isn't from a CSV import or blank, rather than only 'manual'.
+function isHandEntered(e: { paymentSource?: string; amountPaid: number }): boolean {
+  const src = e.paymentSource || 'none'
+  return e.amountPaid > 0 && src !== 'csv' && src !== 'none'
+}
+
 export function mergeCSVIntoMonth(
   monthData: MonthData,
   matches: CSVMatch[],
@@ -183,7 +192,7 @@ export function mergeCSVIntoMonth(
 
       const existing = entries[idx]
       // Hand-entered payments still win over a re-import.
-      if ((existing.paymentSource || 'none') === 'manual' && existing.amountPaid > 0) continue
+      if (isHandEntered(existing)) continue
 
       const share = Math.round(Math.min(remaining, existing.amountDue) * 100) / 100
       if (share <= 0) continue
@@ -226,12 +235,11 @@ export function mergeCSVIntoMonth(
       if (idx === -1) continue
 
       const existing = entries[idx]
-      const prevSource = existing.paymentSource || 'none'
 
       // Smart merge rule:
-      // - If prior source was 'manual' (Zelle/Check/Cash entered by hand), SKIP and preserve
+      // - If the payment was entered by hand (Zelle/Check/Cash/scan), SKIP and preserve
       // - Otherwise (none or csv), apply the CSV update
-      if (prevSource === 'manual' && existing.amountPaid > 0) {
+      if (isHandEntered(existing)) {
         continue
       }
 
